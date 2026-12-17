@@ -29,6 +29,7 @@ package final class MouseEngine: ObservableObject {
     private var wheel = WheelInterpreter()
     private var horizontalWheel = ThumbWheelInterpreter()
     private var horizontalNatural = true
+    private var appSwitcherControl: MouseControl?
     // Includes clicks waiting for a second press.
     private var gestures: [MouseControl: ButtonGesture] = [:]
     private var gestureTasks: [MouseControl: Task<Void, Never>] = [:]
@@ -462,11 +463,18 @@ package final class MouseEngine: ObservableObject {
         }
     }
 
+    private func finishAppSwitch() {
+        guard appSwitcherControl != nil else { return }
+        appSwitcherControl = nil
+        KeyboardOutput.releaseCommand()
+    }
+
     private func cancelInput(testMode: Bool? = nil) {
         suppressedControls.formUnion(heldControls)
         for control in Array(gestures.keys) {
             perform(gestures[control]?.cancel() ?? [], from: control, testMode: testMode)
         }
+        finishAppSwitch()
         gestures.removeAll()
         actionAnchors.removeAll()
         dragPointer = nil
@@ -484,6 +492,7 @@ package final class MouseEngine: ObservableObject {
         if down != heldControls.contains(control) {
             if down { heldControls.insert(control) } else { heldControls.remove(control) }
         }
+        if !down && appSwitcherControl == control { finishAppSwitch() }
         if suppressedControls.contains(control) {
             if !down { suppressedControls.remove(control) }
             return
@@ -509,6 +518,7 @@ package final class MouseEngine: ObservableObject {
         if reportsMovement(control), let other = gestures.keys.first(where: {
             gestures[$0]?.isPressed == true && reportsMovement($0)
         }) {
+            if appSwitcherControl == other { finishAppSwitch() }
             for button in [control, other] {
                 gestureTasks.removeValue(forKey: button)?.cancel()
                 let events = gestures[button]?.cancel() ?? []
@@ -587,7 +597,14 @@ package final class MouseEngine: ObservableObject {
         lastAction = (testMode ? "Test: " : "") + "\(control.name) \(name) → \(action.label)"
         append(lastAction)
         guard !testMode, !action.isNone else { return }
-        if !ActionOutput.send(action, at: location) {
+        if ActionOutput.send(action, at: location) {
+            if let shortcut = action.shortcut, shortcut.keyCode == 48,
+                shortcut.modifiers == CGEventFlags.maskCommand.rawValue
+            {
+                appSwitcherControl = control
+                if !heldControls.contains(control) { finishAppSwitch() }
+            }
+        } else {
             status =
                 action.kind == .script
                 ? "Script could not be started. Check its path, executable permission, and #! interpreter."

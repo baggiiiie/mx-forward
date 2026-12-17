@@ -450,6 +450,17 @@ package func clamp(_ value: Double, _ range: ClosedRange<Double>, fallback: Doub
 package enum KeyboardOutput {
     private static let source = CGEventSource(stateID: .privateState)
 
+    // Tab up still carries Command. The app switcher waits for a separate modifier release.
+    static func releaseCommand() {
+        let flags = CGEventSource.flagsState(.hidSystemState)
+        guard !flags.contains(.maskCommand),
+            let event = CGEvent(keyboardEventSource: source, virtualKey: 55, keyDown: false)
+        else { return }
+        event.type = .flagsChanged
+        event.flags = flags
+        event.post(tap: .cghidEventTap)
+    }
+
     package static func send(_ shortcut: Shortcut) -> Bool {
         guard AXIsProcessTrusted(), let (down, up) = events(for: shortcut) else { return false }
         down.post(tap: .cghidEventTap)
