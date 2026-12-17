@@ -104,20 +104,24 @@ private enum HardwareChecks {
             UUID().uuidString)
         try FileManager.default.createDirectory(at: recoveryDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: recoveryDirectory) }
-        let recoveryURL = recoveryDirectory.appendingPathComponent("hardware-restore.json")
-        let mouse = LogitechMouse(recoveryURL: recoveryURL)
+        let legacyURL = recoveryDirectory.appendingPathComponent("hardware-restore.json")
+        let hub = LogitechHub(recoveryURL: legacyURL)
         var discoveryLog: [String] = []
-        mouse.onLog = { discoveryLog.append($0) }
-        mouse.onStatus = { discoveryLog.append($0) }
-        try mouse.start()
+        hub.onLog = { discoveryLog.append($0) }
+        hub.onStatus = { discoveryLog.append($0) }
+        try hub.start()
         do {
             try await waitFor {
-                mouse.rescan()
-                return mouse.connection != nil
+                hub.rescan()
+                return !hub.mice.isEmpty
             }
         } catch {
             print(discoveryLog.joined(separator: "\n"))
             throw error
+        }
+        await hub.stopDiscovery()
+        guard let mouse = hub.mice.first, let recoveryURL = mouse.recoveryURL else {
+            throw MouseError.message("Missing mouse recovery path")
         }
         do {
             for mode in WheelMode.allCases {
@@ -162,27 +166,23 @@ private enum HardwareChecks {
                     "Recovery journal lost the mouse identity")
                 journal["unitID"] = connection.unitID == 1 ? 2 : 1
                 let mismatched = try JSONSerialization.data(withJSONObject: journal)
-                try mismatched.write(to: recoveryURL, options: .atomic)
-                let rejected = LogitechMouse(recoveryURL: recoveryURL)
-                try rejected.start()
-                try await waitFor { rejected.connection != nil && !rejected.isDiscovering }
+                try FileManager.default.removeItem(at: recoveryURL)
+                try mismatched.write(to: legacyURL, options: .atomic)
+                try await mouse.recoverInterruptedSession()
+                try require(!mouse.recoveryPending && !mouse.claimed, "Another mouse blocked recovery")
+                try await mouse.claim([.forward])
+                try await mouse.release()
                 try require(
-                    rejected.recoveryPending && !rejected.claimed
-                        && (try Data(contentsOf: recoveryURL)) == mismatched,
-                    "Recovery accepted or changed another mouse's settings")
-                await rejected.stopDiscovery()
+                    try Data(contentsOf: legacyURL) == mismatched,
+                    "A new session changed another mouse's settings")
                 journal["unitID"] = connection.unitID
                 journal["slot"] = connection.slot == 0xFF ? 1 : 0xFF
-                try JSONSerialization.data(withJSONObject: journal).write(to: recoveryURL, options: .atomic)
+                try JSONSerialization.data(withJSONObject: journal).write(to: legacyURL, options: .atomic)
             }
-            let recovered = LogitechMouse(recoveryURL: recoveryURL)
-            try recovered.start()
-            try await waitFor {
-                recovered.rescan()
-                return recovered.connection != nil && !recovered.recoveryPending
-                    && !FileManager.default.fileExists(atPath: recoveryURL.path)
-            }
-            try require(!recovered.claimed, "Recovery left native controls claimed")
+            try await mouse.recoverInterruptedSession()
+            try require(!mouse.claimed && !mouse.recoveryPending
+                && !FileManager.default.fileExists(atPath: recoveryURL.path)
+                && !FileManager.default.fileExists(atPath: legacyURL.path), "Recovery did not finish")
             print("PASS: recovery rejects another mouse and restores the same mouse at a new address")
         } catch {
             try? await mouse.release()
@@ -196,16 +196,29 @@ private enum HardwareChecks {
         preferences.testMode = true
         preferences.resumeMappings = true
         preferences.save()
-        let inputMouse = LogitechMouse()
-        let model = MouseEngine(mouse: inputMouse)
+        let inputHub = LogitechHub()
+        let model = MouseEngine(hub: inputHub)
         var hardwareEvents: [String] = []
-        let logToModel = inputMouse.onLog
-        inputMouse.onLog = { event in
+        let logToModel = inputHub.onLog
+        inputHub.onLog = { event in
             hardwareEvents.append(event)
             logToModel(event)
         }
         do {
-            try await waitFor { model.enabled }
+            try await waitFor {
+                model.enabled && !model.busy && !inputHub.isDiscovering && inputHub.mice.allSatisfy(\.claimed)
+            }
+            guard let inputMouse = inputHub.mice.first else { throw MouseError.message("No mouse") }
+            if inputHub.mice.count > 1 {
+                let second = inputHub.mice[1]
+                inputMouse.onPress(.forward, true)
+                second.onPress(.forward, true)
+                inputMouse.onPress(.forward, false)
+                try require(model.heldControls.contains(.forward), "Release cleared another mouse's press")
+                second.onPress(.forward, false)
+                try require(!model.heldControls.contains(.forward), "Second mouse remained pressed")
+                print("PASS: overlapping Forward presses are independent")
+            }
             try require(model.connected && !model.needsRelease, "Startup claims were not confirmed")
             for name in preferences.controls.sorted().map(\.name) {
                 try require(model.log.contains { $0.contains("Claimed \(name)") }, "Missing \(name) claim")
@@ -354,7 +367,7 @@ private enum HardwareChecks {
             print("PASS: mappings remain suspended until wake")
 
             notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
-            try await waitFor { model.enabled }
+            try await waitFor { model.enabled && !model.busy }
             print("PASS: wake rediscovers and resumes mappings")
 
             await model.pause()

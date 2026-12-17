@@ -2,7 +2,7 @@
 
 A small native macOS app that remaps the MX Master 3S via **Bluetooth or a Logi Bolt USB receiver**, with no Logitech runtime dependency.
 
-Pair the mouse in macOS Bluetooth settings, or plug in its paired Bolt receiver. MX Forward discovers the connection automatically and uses the same mappings for both.
+Pair your mice in macOS Bluetooth settings, or plug in their paired Bolt receivers. MX Forward discovers all connected MX Master 3S mice, including multiple mice on one receiver. They share mappings, but each mouse tracks its own gestures and restores its own native settings. Pause applies to all mice.
 
 A lightweight agent owns the mouse and menu bar; the settings UI is a separate process. Everything is also editable as JSON at `~/.config/mx-forward/config.json`.
 
@@ -31,4 +31,3 @@ Choose **Run script** for any button action, then choose a script or enter its a
 Scripts run without opening Terminal, with their own folder as the working directory. They inherit the agent’s environment, so use absolute paths for tools outside the system PATH. Input and output go to `/dev/null`. Repeated triggers for the same script are ignored until it exits. Test mode logs the action without running it.
 
 The equivalent JSON action is `{"script": "~/Scripts/action.sh"}`.
-

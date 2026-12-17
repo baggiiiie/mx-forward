@@ -31,11 +31,11 @@ The UI polls at 5 Hz while connected, backing off when unavailable. Once it exit
 
 ## Restoration
 
-Before changing hardware, the agent saves native settings in `~/.config/mx-forward/hardware-restore.json`. Successful, confirmed restoration removes this file. Sleep cleanup keeps it because writes during sleep cannot wait for replies.
+Before changing hardware, the agent saves each mouse's native settings in `~/.config/mx-forward/hardware-restore.<id>.json`. Confirmed restoration removes only that mouse's file. Sleep cleanup keeps it because writes during sleep cannot wait for replies.
 
 On reconnect, recovery finishes before controls can be claimed. The reconnect timer doesn't cancel an active recovery. Shutdown cancels discovery, stops monitoring and unfinished input, waits for hardware work, and restores controls. launchd allows 30 seconds for exit.
 
-If recovery fails, the file is kept for another attempt. Power-cycle an unresponsive mouse. Recovery checks the mouse unit ID across Bluetooth and Bolt connections. Older recovery files check the original connection address. Don't edit or delete it while the agent owns the mouse.
+The agent uses the mouse unit ID across Bluetooth and Bolt, falling back to the device serial and slot when no unit ID is available. It migrates the old `hardware-restore.json` only when the unit ID matches. A slot alone cannot identify a mouse. If recovery fails, the agent keeps that mouse's file for another attempt.
 
 ## Building and testing
 

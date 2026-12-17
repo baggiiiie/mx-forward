@@ -25,7 +25,7 @@ for path, identifier, name, executable, agent in [
 ]:
     info = dict(CFBundleIdentifier=identifier, CFBundleName=name, CFBundleDisplayName=name,
                 CFBundleExecutable=executable, CFBundlePackageType='APPL',
-                CFBundleShortVersionString='0.7.2', CFBundleVersion='13',
+                CFBundleShortVersionString='0.8.0', CFBundleVersion='14',
                 LSMinimumSystemVersion='14.0', NSHighResolutionCapable=True,
                 NSInputMonitoringUsageDescription='Read Logitech mouse buttons and movement over Bluetooth or Bolt.')
     if agent: info['LSUIElement'] = True
