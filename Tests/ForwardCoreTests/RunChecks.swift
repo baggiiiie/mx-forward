@@ -50,6 +50,7 @@ enum RunChecks {
         gesture.testMovementAccumulatesUntilTheDragDistance()
         gesture.testDragDistanceIsConfigurable()
         gesture.testDragBeforeHoldCancelsTheHold()
+        gesture.testLauncherSelectsOnReleaseAndCancelsAtCenter()
         gesture.testStaleFirstReportIsDiscarded()
         gesture.testDuplicateDownDoesNotRestartThePress()
         gesture.testCancelSuppressesActions()
@@ -92,7 +93,7 @@ enum RunChecks {
             exit(1)
         }
         print(
-            "PASS: 60 scenarios (click, double click, hold, and drag gestures, zoom, wheel, HID++ reporting, native macOS events)"
+            "PASS: 61 scenarios (click, double click, hold, and drag gestures, zoom, wheel, HID++ reporting, native macOS events)"
         )
     }
 }

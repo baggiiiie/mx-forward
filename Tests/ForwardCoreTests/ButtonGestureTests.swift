@@ -141,6 +141,32 @@ final class ButtonGestureTests {
         expectEqual(gesture.up(at: 1), [])
     }
 
+    func testLauncherSelectsOnReleaseAndCancelsAtCenter() {
+        let options = ButtonGesture.Options(holdDelay: 0.4, launcher: true)
+        var gesture = pressed(options)
+        expectEqual(gesture.move(dx: 4, dy: -2), [])
+        expectEqual(gesture.isSelecting, false)
+        expectEqual(gesture.advance(to: 0.4), [.action(.hold)])
+        expectEqual(gesture.move(dx: -150, dy: 0), [])
+        expectEqual(gesture.up(at: 1), [])
+
+        gesture = pressed(options)
+        expectEqual(gesture.move(dx: -30, dy: 0), [])
+        expectEqual(gesture.previewDirection, .left)
+        expectNil(gesture.nextDeadline)
+        expectEqual(gesture.advance(to: 10), [])
+        expectEqual(gesture.move(dx: 180, dy: 0), [])
+        expectEqual(gesture.previewDirection, .right)
+        expectEqual(gesture.up(at: 11), [.action(.right)])
+
+        gesture = pressed(options)
+        expectEqual(gesture.move(dx: -150, dy: 0), [])
+        expectEqual(gesture.move(dx: 148, dy: 0), [])
+        expectNil(gesture.previewDirection)
+        expectEqual(gesture.isSelecting, true)
+        expectEqual(gesture.up(at: 1), [])
+    }
+
     func testStaleFirstReportIsDiscarded() {
         var gesture = pressed(.init(discardFirstReport: true))
         expectEqual(gesture.move(dx: .max, dy: .min), [])

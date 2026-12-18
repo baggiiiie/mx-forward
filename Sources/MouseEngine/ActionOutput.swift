@@ -18,11 +18,8 @@ package enum ActionOutput {
         case .smartZoom: return ZoomOutput.send(.click, at: point)
         case .middleClick: return click(button: .center)
         case .app:
-            guard let path = action.appPath else { return false }
-            let name = path.hasSuffix(".app") ? path : path + ".app"
-            let url = path.hasPrefix("/") ? URL(fileURLWithPath: path)
-                : URL(fileURLWithPath: "/Applications").appendingPathComponent(name)
-            guard url.pathExtension == "app", Bundle(url: url)?.executableURL != nil else { return false }
+            guard let url = action.appURL, url.pathExtension == "app",
+                Bundle(url: url)?.executableURL != nil else { return false }
             NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
                 if let error { onAppError(error) }
             }

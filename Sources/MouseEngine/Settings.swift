@@ -108,6 +108,13 @@ package struct ButtonAction: Codable, Equatable {
         ButtonAction(.shortcut, shortcut: shortcut)
     }
 
+    var appURL: URL? {
+        guard kind == .app, let path = appPath else { return nil }
+        if path.hasPrefix("/") { return URL(fileURLWithPath: path) }
+        let name = path.hasSuffix(".app") ? path : path + ".app"
+        return URL(fileURLWithPath: "/Applications").appendingPathComponent(name)
+    }
+
     package var isNone: Bool { kind == .none }
     package var label: String {
         switch kind {

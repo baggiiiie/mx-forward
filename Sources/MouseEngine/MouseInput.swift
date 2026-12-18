@@ -12,6 +12,7 @@ final class MouseInput {
     private var gestures: [MouseControl: ButtonGesture] = [:]
     private var gestureTasks: [MouseControl: Task<Void, Never>] = [:]
     private var actionAnchors: [MouseControl: (press: CGPoint, click: CGPoint?)] = [:]
+    private var launcher: (control: MouseControl, panel: LauncherPanel)?
     private var dragPointer: PointerOutput?
     var appliedConfiguration: MouseConfiguration?
     private var suppressedControls = Set<MouseControl>()
@@ -30,7 +31,13 @@ final class MouseInput {
                 })
             else { return }
             let deadline = self.gestures[control]?.nextDeadline
-            let events = self.gestures[control]?.move(dx: dx, dy: dy) ?? []
+            var events: [ButtonGesture.Event] = []
+            if let deadline {
+                let now = ProcessInfo.processInfo.systemUptime
+                if now >= deadline { events = self.gestures[control]?.advance(to: now) ?? [] }
+            }
+            events += self.gestures[control]?.move(dx: dx, dy: dy) ?? []
+            self.updateLauncher(for: control)
             self.perform(events, from: control)
             if self.gestures[control]?.nextDeadline != deadline { self.updateGestureTimer(for: control) }
         }
@@ -73,6 +80,7 @@ final class MouseInput {
     }
 
     func cancelInput(testMode: Bool? = nil) {
+        hideLauncher()
         suppressedControls.formUnion(heldControls)
         for control in Array(gestures.keys) {
             perform(gestures[control]?.cancel() ?? [], from: control, testMode: testMode)
@@ -108,6 +116,7 @@ final class MouseInput {
         guard down != (gestures[control]?.isPressed ?? false) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard down else {
+            if launcher?.control == control { hideLauncher() }
             let events = gestures[control]?.up(at: now) ?? []
             if gestures[control]?.isActive == true, let anchor = actionAnchors[control] {
                 actionAnchors[control] = (anchor.press, anchor.press)
@@ -121,6 +130,7 @@ final class MouseInput {
         if reportsMovement(control), let other = gestures.keys.first(where: {
             gestures[$0]?.isPressed == true && reportsMovement($0)
         }) {
+            hideLauncher()
             for button in [control, other] {
                 finishAppSwitch(button)
                 gestureTasks.removeValue(forKey: button)?.cancel()
@@ -140,7 +150,8 @@ final class MouseInput {
             dragDistance: 120 / mapping.dragSensitivity, verticalZoom: mapping.verticalZoom,
             zoomSpeed: mapping.zoomSpeed, discardFirstReport: mouse.connection?.discardFirstMovement ?? false,
             dragScroll: mapping.dragScroll, scrollSpeed: mapping.dragSensitivity,
-            doubleClickInterval: mapping.doubleClick.isNone ? nil : NSEvent.doubleClickInterval)
+            doubleClickInterval: mapping.doubleClick.isNone ? nil : NSEvent.doubleClickInterval,
+            launcher: ButtonSlot.directions.contains { mapping[$0].appPath != nil })
         var gesture = gestures[control] ?? ButtonGesture()
         let events = gesture.down(at: now, options: options)
         gestures[control] = gesture
@@ -150,6 +161,23 @@ final class MouseInput {
         if mapping.dragScroll { dragPointer = PointerOutput(at: anchor) }
         engine.lastAction = "\(control.name) pressed…"
         updateGestureTimer(for: control)
+    }
+
+    private func hideLauncher() {
+        launcher?.panel.orderOut(nil)
+        launcher = nil
+    }
+
+    private func updateLauncher(for control: MouseControl) {
+        guard let gesture = gestures[control], gesture.isSelecting else { return }
+        if launcher == nil {
+            let panel = LauncherPanel(mapping: engine.preferences.buttons[control])
+            launcher = (control, panel)
+            panel.highlight(gesture.previewDirection)
+            panel.orderFrontRegardless()
+        } else {
+            launcher?.panel.highlight(gesture.previewDirection)
+        }
     }
 
     private func updateGestureTimer(for control: MouseControl) {

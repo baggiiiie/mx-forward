@@ -28,6 +28,8 @@ Each extra button supports click, double click, hold, and drag actions. Double c
 
 Choose **Open App** and select an application to launch it or bring it to the front. When a button also has a hold action, drag far enough to trigger a direction before the hold delay expires. Only the first action fires.
 
+On buttons with an app assigned to a drag direction, start dragging to show the four-way overlay and cancel the hold timer. Keep the button pressed to change the highlighted direction. Release to run the highlighted action, or move back to the center and release to cancel. Holding still triggers the usual hold action without showing the overlay.
+
 JSON accepts an app name in /Applications (`{"app": "Slack"}`) or a full path (`{"app": "/Applications/Heron.app"}`).
 
 ## Button scripts

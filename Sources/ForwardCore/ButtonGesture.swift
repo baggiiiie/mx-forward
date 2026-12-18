@@ -32,6 +32,7 @@ public struct ButtonGesture {
         public var verticalZoom: Bool
         public var zoomSpeed: Double
         public var discardFirstReport: Bool
+        public var launcher: Bool
         public var dragScroll: Bool
         public var scrollSpeed: Double
 
@@ -39,8 +40,9 @@ public struct ButtonGesture {
             holdDelay: TimeInterval? = nil, dragDistance: Double = 120, verticalZoom: Bool = false,
             zoomSpeed: Double = 1, discardFirstReport: Bool = false,
             dragScroll: Bool = false, scrollSpeed: Double = 1,
-            doubleClickInterval: TimeInterval? = nil
+            doubleClickInterval: TimeInterval? = nil, launcher: Bool = false
         ) {
+            self.launcher = launcher
             self.holdDelay = holdDelay
             self.doubleClickInterval = doubleClickInterval
             self.dragDistance = dragDistance
@@ -59,7 +61,7 @@ public struct ButtonGesture {
         case pointer(dx: Int16, dy: Int16)
     }
 
-    private enum State { case idle, pending, zooming, scrolling, done }
+    private enum State { case idle, pending, selecting, zooming, scrolling, done }
     private static let continuousDragThreshold = 20.0
 
     private var state = State.idle
@@ -74,6 +76,19 @@ public struct ButtonGesture {
     private var scrollY = 0.0
 
     public init() {}
+
+    private var outsideCenter: Bool { max(abs(x), abs(y)) >= max(12, options.dragDistance * 0.2) }
+    public var isSelecting: Bool { state == .selecting }
+    public var previewDirection: ButtonSlot? {
+        guard isSelecting, outsideCenter else { return nil }
+        if options.verticalZoom && abs(y) >= abs(x) { return nil }
+        return direction
+    }
+
+    private var direction: ButtonSlot {
+        if abs(x) > abs(y) { return x < 0 ? .left : .right }
+        return y < 0 ? .up : .down
+    }
 
     public var isPressed: Bool { state != .idle }
     public var isActive: Bool { isPressed || clickDeadline != nil }
@@ -109,11 +124,12 @@ public struct ButtonGesture {
     }
 
     private mutating func movement(dx: Int16, dy: Int16) -> [Event] {
-        guard state == .pending || state == .zooming || state == .scrolling else { return [] }
+        guard state != .done else { return [] }
         if state == .scrolling { return scroll(Double(dx), Double(dy)) }
         if state == .zooming { return magnify(Double(dy)) }
         x += Double(dx)
         y += Double(dy)
+        if isSelecting { return [] }
         if options.dragScroll {
             guard max(abs(x), abs(y)) >= Self.continuousDragThreshold else { return [] }
             state = .scrolling
@@ -123,10 +139,15 @@ public struct ButtonGesture {
             state = .zooming
             return [.zoom(.begin)] + magnify(y)
         }
+        if options.launcher {
+            guard outsideCenter else { return [] }
+            state = .selecting
+            deadline = nil
+            return finishClick()
+        }
         guard max(abs(x), abs(y)) >= options.dragDistance else { return [] }
         state = .done
-        if abs(x) > abs(y) { return [.action(x < 0 ? .left : .right)] }
-        return [.action(y < 0 ? .up : .down)]
+        return [.action(direction)]
     }
 
     public mutating func advance(to time: TimeInterval) -> [Event] {
@@ -146,6 +167,9 @@ public struct ButtonGesture {
         }
         switch state {
         case .idle, .done: return []
+        case .selecting:
+            guard let slot = previewDirection else { return [] }
+            return [.action(slot)]
         case .zooming: return [.zoom(.end)]
         case .scrolling: return [.scroll(.end)]
         case .pending:
