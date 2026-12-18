@@ -148,6 +148,7 @@ private struct ConfigReference: View {
                     "desktopLeft"  "desktopRight"
                     "smartZoom"  "middleClick"
                     {"clickWithModifiers": ["cmd", "shift"]}  a left click with modifiers
+                    {"app": "Slack"}  an app name or absolute .app path
                     {"script": "~/Scripts/action.sh"}  an executable script
                     "zoom"  up and down only
                     "scroll"  all four drag directions together (trackpad-style scrolling)

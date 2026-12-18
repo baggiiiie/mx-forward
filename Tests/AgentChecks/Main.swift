@@ -15,6 +15,7 @@ enum AgentChecks {
                 try checkEventMemory()
                 try checkCodecAndLock()
                 try checkDoubleClickSettings()
+                try checkAppActions()
                 try await checkScripts()
                 try await checkConnectionLifecycle()
                 try await checkPreferencesStore()
@@ -195,6 +196,21 @@ enum AgentChecks {
             !ActionOutput.send(ButtonAction(.script, scriptPath: "/missing/script"), at: .zero),
             "A missing script was accepted")
         print("PASS: script actions persist for every button/slot, run asynchronously, and suppress overlap")
+    }
+
+    private static func checkAppActions() throws {
+        let config = #"{"buttons":{"back":{"left":{"app":"Slack"},"right":{"app":"/Applications/Heron.app"},"hold":{"clickWithModifiers":["cmd"]}}}}"#
+        let preferences = try ConfigJSON.apply(config, to: Preferences())
+        let back = preferences.buttons.back
+        try require(back.left == ButtonAction(.app, appPath: "Slack")
+            && back.right == ButtonAction(.app, appPath: "/Applications/Heron.app")
+            && back.hold.modifiers == CGEventFlags.maskCommand.rawValue, "Incorrect launcher mapping")
+        try require(try ConfigJSON.apply(ConfigJSON.encode(preferences.normalized()), to: Preferences())
+            == preferences, "App mappings did not survive saving")
+        try expectFailure("Accepted a mixed app and script action") {
+            _ = try ConfigJSON.apply(
+                #"{"buttons":{"back":{"left":{"app":"Slack","script":"test"}}}}"#, to: Preferences())
+        }
     }
 
     private static func checkDoubleClickSettings() throws {

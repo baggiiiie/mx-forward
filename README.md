@@ -24,6 +24,12 @@ Close the settings UI and stop any running agent before packaging. Builds use a 
 
 Each extra button supports click, double click, hold, and drag actions. Double click follows macOS’s double-click speed. Assigning it delays the single-click action while waiting for a second press. Left and right clicks retain their native behavior.
 
+## Open App
+
+Choose **Open App** and select an application to launch it or bring it to the front. When a button also has a hold action, drag far enough to trigger a direction before the hold delay expires. Only the first action fires.
+
+JSON accepts an app name in /Applications (`{"app": "Slack"}`) or a full path (`{"app": "/Applications/Heron.app"}`).
+
 ## Button scripts
 
 Choose **Run script** for any button action, then choose a script or enter its absolute path (`~` is supported). Scripts must be executable (`chmod +x /path/to/script`) and start with an interpreter line such as `#!/bin/zsh` or `#!/usr/bin/env python3`.

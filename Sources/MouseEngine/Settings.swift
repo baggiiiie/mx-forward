@@ -58,7 +58,7 @@ package struct ButtonAction: Codable, Equatable {
     package enum Kind: String, Codable, CaseIterable, Identifiable {
         case none, shortcut, modifierClick, missionControl, appExpose, desktopLeft, desktopRight, smartZoom,
             middleClick
-        case zoom, scroll, script
+        case zoom, scroll, app, script
         package var id: Self { self }
         package var label: String {
             switch self {
@@ -73,6 +73,7 @@ package struct ButtonAction: Codable, Equatable {
             case .middleClick: return "Middle click"
             case .zoom: return "Zoom"
             case .scroll: return "Scroll & navigate"
+            case .app: return "Open App"
             case .script: return "Run script"
             }
         }
@@ -88,15 +89,18 @@ package struct ButtonAction: Codable, Equatable {
     package var kind: Kind
     package var shortcut: Shortcut?
     package var modifiers: UInt64?
+    package var appPath: String?
     package var scriptPath: String?
 
     package init(
-        _ kind: Kind, shortcut: Shortcut? = nil, modifiers: UInt64? = nil, scriptPath: String? = nil
+        _ kind: Kind, shortcut: Shortcut? = nil, modifiers: UInt64? = nil, scriptPath: String? = nil,
+        appPath: String? = nil
     ) {
         self.kind = kind
         self.shortcut = kind == .shortcut ? shortcut : nil
         let flags = (modifiers ?? 0) & KeyboardModifiers.mask.rawValue
         self.modifiers = kind == .modifierClick && flags != 0 ? flags : nil
+        self.appPath = kind == .app && appPath?.isEmpty == false ? appPath : nil
         self.scriptPath = kind == .script && scriptPath?.isEmpty == false ? scriptPath : nil
     }
 
@@ -107,6 +111,9 @@ package struct ButtonAction: Codable, Equatable {
     package var isNone: Bool { kind == .none }
     package var label: String {
         switch kind {
+        case .app:
+            guard let appPath else { return "App not set" }
+            return "Open \(URL(fileURLWithPath: appPath).deletingPathExtension().lastPathComponent)"
         case .script:
             guard let scriptPath, !scriptPath.isEmpty else { return "Script not set" }
             return "Run \((scriptPath as NSString).lastPathComponent)"
@@ -203,7 +210,7 @@ package struct ButtonMapping: Codable, Equatable {
                 ButtonAction.Kind.choices(for: slot).contains(action.kind)
                 ? ButtonAction(
                     action.kind, shortcut: action.shortcut, modifiers: action.modifiers,
-                    scriptPath: action.scriptPath)
+                    scriptPath: action.scriptPath, appPath: action.appPath)
                 : ButtonAction(.none)
         }
         if value.dragScroll {

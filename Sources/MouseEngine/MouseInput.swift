@@ -200,13 +200,18 @@ final class MouseInput {
         engine.lastAction = (testMode ? "Test: " : "") + "\(control.name) \(name) → \(action.label)"
         engine.append(engine.lastAction)
         guard !testMode, !action.isNone else { return }
-        if ActionOutput.send(action, at: location) {
+        let sent = ActionOutput.send(action, at: location) { [weak engine] error in
+            engine?.status = "Could not open app. \(error.localizedDescription)"
+        }
+        if sent {
             if let shortcut = action.shortcut, shortcut.keyCode == 48,
                 shortcut.modifiers == CGEventFlags.maskCommand.rawValue
             {
                 appSwitcherControls.insert(control)
                 if !heldControls.contains(control) { finishAppSwitch(control) }
             }
+        } else if action.kind == .app {
+            engine.status = "App not found. Choose an installed app in Settings."
         } else {
             engine.status =
                 action.kind == .script

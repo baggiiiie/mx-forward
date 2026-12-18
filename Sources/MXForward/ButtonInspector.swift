@@ -1,6 +1,7 @@
 import ForwardCore
 import MouseEngine
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MouseConfigurator: View {
     @Binding var preferences: Preferences
@@ -261,7 +262,7 @@ private struct ClickableButtonForm: View {
                 mapping.wrappedValue.set(
                     ButtonAction(
                         kind, shortcut: shortcut, modifiers: value[slot].modifiers,
-                        scriptPath: value[slot].scriptPath), for: slot)
+                        scriptPath: value[slot].scriptPath, appPath: value[slot].appPath), for: slot)
             })
         let shortcut = Binding(
             get: { value[slot].shortcut },
@@ -290,6 +291,18 @@ private struct ClickableButtonForm: View {
                 Text("Hold the modifier keys, then release to save. Sends a left click at the pointer.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            } else if value[slot].kind == .app {
+                Button(value[slot].appPath == nil ? "Choose App…" : value[slot].label + "…") {
+                    let panel = NSOpenPanel()
+                    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+                    panel.allowedContentTypes = [.applicationBundle]
+                    panel.prompt = "Choose App"
+                    panel.begin { response in
+                        if response == .OK, let url = panel.url {
+                            mapping.wrappedValue[slot] = ButtonAction(.app, appPath: url.path)
+                        }
+                    }
+                }
             } else if value[slot].kind == .script {
                 ScriptPicker(
                     path: Binding(

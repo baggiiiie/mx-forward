@@ -10,11 +10,23 @@ package enum ActionOutput {
     }
 
     @MainActor
-    package static func send(_ action: ButtonAction, at point: CGPoint) -> Bool {
+    package static func send(
+        _ action: ButtonAction, at point: CGPoint, onAppError: @escaping (Error) -> Void = { _ in }
+    ) -> Bool {
         switch action.kind {
         case .none, .zoom, .scroll: return true
         case .smartZoom: return ZoomOutput.send(.click, at: point)
         case .middleClick: return click(button: .center)
+        case .app:
+            guard let path = action.appPath else { return false }
+            let name = path.hasSuffix(".app") ? path : path + ".app"
+            let url = path.hasPrefix("/") ? URL(fileURLWithPath: path)
+                : URL(fileURLWithPath: "/Applications").appendingPathComponent(name)
+            guard url.pathExtension == "app", Bundle(url: url)?.executableURL != nil else { return false }
+            NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
+                if let error { onAppError(error) }
+            }
+            return true
         case .script: return ScriptOutput.send(action.scriptPath)
         case .modifierClick:
             guard let modifiers = action.modifiers, modifiers & KeyboardModifiers.mask.rawValue != 0 else {
