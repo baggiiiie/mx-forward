@@ -32,6 +32,7 @@ package struct Shortcut: Codable, Equatable {
         keyCode: 33, modifiers: CGEventFlags.maskCommand.rawValue, keyLabel: "[")
 
     package var label: String { KeyboardModifiers.label(modifiers) + keyLabel }
+    package var isAppSwitcher: Bool { keyCode == 48 && modifiers == CGEventFlags.maskCommand.rawValue }
 
     package static func recorded(from event: NSEvent) -> Shortcut {
         var flags = CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue)).intersection(
@@ -464,21 +465,35 @@ package func clamp(_ value: Double, _ range: ClosedRange<Double>, fallback: Doub
 package enum KeyboardOutput {
     private static let source = CGEventSource(stateID: .privateState)
 
+    private static let modifierKeys: [(CGEventFlags, CGKeyCode)] = [
+        (.maskCommand, 55), (.maskShift, 56), (.maskAlternate, 58), (.maskControl, 59), (.maskSecondaryFn, 63),
+    ]
+
     // Tab up still carries Command. The app switcher waits for a separate modifier release.
     static func releaseCommand() {
         let flags = CGEventSource.flagsState(.hidSystemState)
-        guard !flags.contains(.maskCommand),
-            let event = CGEvent(keyboardEventSource: source, virtualKey: 55, keyDown: false)
-        else { return }
-        event.type = .flagsChanged
-        event.flags = flags
-        event.post(tap: .cghidEventTap)
+        guard !flags.contains(.maskCommand) else { return }
+        release(.maskCommand, held: flags)
+    }
+
+    /// Posted key events leave their modifiers set until a modifier release, so a wheel scroll right after
+    /// a shortcut would arrive as Command+scroll. `held` is what the keyboard held before the shortcut.
+    static func release(_ modifiers: CGEventFlags, held: CGEventFlags) {
+        for (modifier, key) in modifierKeys where modifiers.contains(modifier) && !held.contains(modifier) {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { continue }
+            event.type = .flagsChanged
+            event.flags = held
+            event.post(tap: .cghidEventTap)
+        }
     }
 
     package static func send(_ shortcut: Shortcut) -> Bool {
         guard AXIsProcessTrusted(), let (down, up) = events(for: shortcut) else { return false }
+        let held = CGEventSource.flagsState(.hidSystemState)
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
+        // The app switcher stays open until the gesture ends and releases Command.
+        if !shortcut.isAppSwitcher { release(up.flags, held: held) }
         return true
     }
 

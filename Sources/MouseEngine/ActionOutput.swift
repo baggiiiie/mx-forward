@@ -39,8 +39,10 @@ package enum ActionOutput {
         guard AXIsProcessTrusted(), let location = CGEvent(source: nil)?.location,
             let (down, up) = clickEvents(button: button, modifiers: modifiers, at: location)
         else { return false }
+        let held = CGEventSource.flagsState(.hidSystemState)
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
+        KeyboardOutput.release(CGEventFlags(rawValue: modifiers), held: held)
         return true
     }
 

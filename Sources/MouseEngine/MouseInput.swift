@@ -232,9 +232,7 @@ final class MouseInput {
             engine?.status = "Could not open app. \(error.localizedDescription)"
         }
         if sent {
-            if let shortcut = action.shortcut, shortcut.keyCode == 48,
-                shortcut.modifiers == CGEventFlags.maskCommand.rawValue
-            {
+            if action.shortcut?.isAppSwitcher == true {
                 appSwitcherControls.insert(control)
                 if !heldControls.contains(control) { finishAppSwitch(control) }
             }
