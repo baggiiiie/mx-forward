@@ -50,6 +50,7 @@ package final class MouseEngine: ObservableObject {
     private var operationEpoch = 0
     private var sleeping = false
     private var quitting = false
+    private var maintenanceCycle = 0
     private var monitorTask: Task<Void, Never>?
     private var wakeObservers: [NSObjectProtocol] = []
 
@@ -261,9 +262,9 @@ package final class MouseEngine: ObservableObject {
         return count == 1 ? mode : "\(mode) · \(count) mice"
     }
 
-    private func connectIfNeeded() {
+    private func connectIfNeeded(scanOccupied: Bool = true) {
         guard startsHardware, !sleeping, !quitting, !logitechRunning else { return }
-        do { try hub.start() } catch {
+        do { try hub.start(scanOccupied: scanOccupied) } catch {
             if status != error.localizedDescription { append(error.localizedDescription) }
             status = error.localizedDescription
         }
@@ -277,7 +278,9 @@ package final class MouseEngine: ObservableObject {
 
     private func maintainConnection() async {
         guard !sleeping, !quitting, !busy else { return }
-        connectIfNeeded()
+        // Stagger checks (6s) and scans for additional mice (12s) on the 3s timer.
+        maintenanceCycle = (maintenanceCycle + 1) % 4
+        connectIfNeeded(scanOccupied: maintenanceCycle == 1)
         if logitechRunning || (!preferences.testMode && !accessibility) {
             if enabled || needsRelease { await restoreAll() }
             status = logitechRunning ? "Waiting for Logitech's mouse agent to stop"
@@ -285,9 +288,17 @@ package final class MouseEngine: ObservableObject {
             return
         }
         let epoch = operationEpoch
-        for input in inputs where input.enabled {
+        for input in inputs where input.enabled && maintenanceCycle.isMultiple(of: 2) {
             let valid: Bool
-            do { valid = try await input.mouse.verifyClaim() } catch {
+            do {
+                do {
+                    valid = try await input.mouse.verifyClaim()
+                } catch MouseError.timeout {
+                    guard epoch == operationEpoch, !busy, input.enabled else { return }
+                    append("Mouse check timed out. Retrying with mappings active.")
+                    valid = try await input.mouse.verifyClaim()
+                }
+            } catch {
                 append(error.localizedDescription)
                 valid = false
             }

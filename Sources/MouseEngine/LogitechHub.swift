@@ -43,6 +43,7 @@ package final class LogitechHub {
     private var manager: IOHIDManager?
     private(set) var devices: [UInt: IOHIDDevice] = [:]
     private var pending: [UUID: Pending] = [:]
+    private var requestQueues: [UInt: [CheckedContinuation<Void, Never>]] = [:]
     private var probes: [UInt: Task<Void, Never>] = [:]
     private var probeGenerations: [UInt: UUID] = [:]
     private var nextSoftwareID: UInt8 = 8
@@ -52,10 +53,10 @@ package final class LogitechHub {
     var onStatus: (String) -> Void = { _ in }
     var onLog: (String) -> Void = { _ in }
 
-    func start() throws {
+    func start(scanOccupied: Bool = true) throws {
         discoveryEnabled = true
         if manager != nil {
-            rescan()
+            rescan(scanOccupied: scanOccupied)
             return
         }
         let value = IOHIDManagerCreate(kCFAllocatorDefault, 0)
@@ -114,9 +115,12 @@ package final class LogitechHub {
         onStatus("Looking for your MX Master 3S…")
     }
 
-    func rescan() {
+    func rescan(scanOccupied: Bool = true) {
         guard discoveryEnabled else { return }
-        for key in devices.keys where probes[key] == nil { beginProbe(key) }
+        for key in devices.keys where probes[key] == nil {
+            if !scanOccupied && mice.contains(where: { $0.connection?.endpoint == key }) { continue }
+            beginProbe(key)
+        }
     }
 
     func stopDiscovery() async {
@@ -237,7 +241,7 @@ package final class LogitechHub {
                     guard mouse.connection != nil else { continue }
                     self.onConnect(mouse)
                     if !mouse.recoveryPending { self.onStatus("\(name) connected · \(transport)") }
-                    self.onLog("\(name) connected · \(transport)")
+                    self.onLog("\(name) connected · \(transport) · identity feature \(information)")
                     self.onLog(
                         "Available buttons: \(availableControls.sorted().map(\.name).joined(separator: ", "))"
                     )
@@ -321,6 +325,20 @@ package final class LogitechHub {
         _ function: UInt8, _ payload: [UInt8] = []
     ) async throws -> HIDPacket {
         try Task.checkCancellation()
+        // Keep discovery and mouse commands from overlapping on the same receiver.
+        if requestQueues[endpoint] == nil {
+            requestQueues[endpoint] = []
+        } else {
+            await withCheckedContinuation { requestQueues[endpoint]!.append($0) }
+        }
+        defer {
+            if requestQueues[endpoint]!.isEmpty {
+                requestQueues[endpoint] = nil
+            } else {
+                requestQueues[endpoint]!.removeFirst().resume()
+            }
+        }
+        try Task.checkCancellation()
         guard let device = devices[endpoint] else { throw MouseError.message("Mouse device unavailable") }
         let softwareID = nextSoftwareID
         nextSoftwareID = nextSoftwareID == 14 ? 8 : nextSoftwareID + 1
@@ -343,8 +361,10 @@ package final class LogitechHub {
                 }
                 Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .milliseconds(850))
-                    self?.pending.removeValue(forKey: id)?.continuation.resume(
-                        throwing: MouseError.timeout)
+                    guard let self, let request = self.pending.removeValue(forKey: id) else { return }
+                    let device = slot == 0xFF ? "Bluetooth" : "Bolt slot \(slot)"
+                    self.onLog("\(device) timeout: feature \(feature), function \(function)")
+                    request.continuation.resume(throwing: MouseError.timeout)
                 }
             }
         } onCancel: {
